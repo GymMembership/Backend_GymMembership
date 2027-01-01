@@ -86,6 +86,8 @@ class GymClass(Base):
     trainer_id: Mapped[int] = mapped_column(ForeignKey("trainers.id"), index=True)
     schedule_time: Mapped[datetime] = mapped_column(TS, index=True)
     duration_minutes: Mapped[int]
+    studio: Mapped[str] = mapped_column(String(80), default="Main Gym")
+    description: Mapped[str] = mapped_column(Text, default="")
     capacity: Mapped[int]
     enrolled_count: Mapped[int] = mapped_column(default=0)
     trainer: Mapped[Trainer] = relationship(lazy="joined")

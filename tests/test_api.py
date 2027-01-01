@@ -4,6 +4,7 @@ import hmac
 import json
 import os
 from concurrent.futures import ThreadPoolExecutor
+from datetime import date, datetime, timedelta, timezone
 
 from fastapi.testclient import TestClient
 
@@ -72,6 +73,39 @@ def test_full_flow():
     assert codes == [201, 409]
 
     assert admin.get(f"{V}/admin/dashboard").json()["total_revenue"] == 3 * float(plan["price"])
+
+    new_member = admin.post(f"{V}/members", json={
+        "full_name": "Admin Created Member", "email": "admin-created@example.com",
+        "password": "password123", "role": "member"
+    }).json()
+    subscription_start = date.today()
+    sub = admin.post(f"{V}/memberships/subscriptions", json={
+        "user_id": new_member["id"], "plan_id": plan["id"],
+        "start_date": subscription_start.isoformat(),
+        "end_date": (subscription_start + timedelta(days=90)).isoformat()
+    })
+    assert sub.status_code == 201
+    sub_id = sub.json()["id"]
+    assert admin.put(f"{V}/memberships/subscriptions/{sub_id}", json={
+        "end_date": "2027-04-01"
+    }).json()["end_date"] == "2027-04-01"
+    assert admin.post(f"{V}/memberships/subscriptions/{sub_id}/cancel").status_code == 200
+
+    trainer = admin.get(f"{V}/trainers/all").json()[0]
+    created_class = admin.post(f"{V}/classes", json={
+        "title": "Admin API Test Class", "category": "strength", "trainer_id": trainer["id"],
+        "schedule_time": (datetime.now(timezone.utc) + timedelta(days=20)).isoformat(),
+        "duration_minutes": 45, "studio": "Studio Test", "description": "API test",
+        "capacity": 12
+    })
+    assert created_class.status_code == 201
+    assert created_class.json()["studio"] == "Studio Test"
+    class_id = created_class.json()["id"]
+    assert admin.put(f"{V}/classes/{class_id}", json={
+        "description": "Updated API test"
+    }).json()["description"] == "Updated API test"
+    assert admin.delete(f"{V}/classes/{class_id}").status_code == 204
+
     assert admin.delete(f"{V}/members/{uid}").status_code == 204
     assert m.get(f"{V}/auth/me").status_code == 401
 

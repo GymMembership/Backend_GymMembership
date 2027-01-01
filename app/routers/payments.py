@@ -60,6 +60,8 @@ def record_payment(data: s.PaymentCreate, db: DB, _: Admin):
     payment = new_payment(db, member.id, data.plan_id, data.payment_method)
     if data.status != "pending":
         payment = settle(db, payment.id, data.status)
+        if data.status == "paid" and data.paid_at:
+            payment.paid_at = data.paid_at
     db.commit()
     db.refresh(payment)
     return payment

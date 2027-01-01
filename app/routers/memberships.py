@@ -3,8 +3,9 @@ from sqlalchemy import select
 
 from .. import schemas as s
 from ..core.config import settings
-from ..core.deps import DB, Admin, Member, apply, get_or_404
-from ..models import Plan, Subscription
+from ..core.deps import DB, Admin, Member, Pages, apply, get_or_404
+from ..core.errors import ApiError
+from ..models import Plan, Subscription, User
 from ..services.subscriptions import expire_old, new_payment
 
 router = APIRouter(prefix="/memberships", tags=["memberships"])
@@ -60,13 +61,42 @@ def my_subscription(db: DB, user: Member):
     return {"current": current, "upcoming": [x for x in subs if x is not current]}
 
 
-@router.get("/subscriptions", response_model=list[s.SubscriptionOut])
-def subscriptions(db: DB, _: Admin, user_id: int | None = None):
+@router.get("/subscriptions", response_model=s.Page[s.SubscriptionOut])
+def subscriptions(db: DB, pages: Pages, _: Admin, user_id: int | None = None):
     expire_old(db)
-    stmt = select(Subscription).order_by(Subscription.id.desc()).limit(200)
+    stmt = select(Subscription).order_by(Subscription.id.desc())
     if user_id:
         stmt = stmt.where(Subscription.user_id == user_id)
-    return db.scalars(stmt).all()
+    return pages.run(db, stmt)
+
+
+@router.post("/subscriptions", response_model=s.SubscriptionOut, status_code=201)
+def create_subscription(data: s.AdminSubscriptionCreate, db: DB, _: Admin):
+    user = get_or_404(db, User, data.user_id, "Member")
+    if user.role != "member" or user.status != "active":
+        raise ApiError(422, "invalid_member", "Subscriptions need an active member account")
+    get_or_404(db, Plan, data.plan_id, "Plan")
+    subscription = Subscription(**data.model_dump())
+    db.add(subscription)
+    db.commit()
+    db.refresh(subscription)
+    return subscription
+
+
+@router.put("/subscriptions/{ident}", response_model=s.SubscriptionOut)
+def update_subscription(ident: int, data: s.AdminSubscriptionUpdate, db: DB, _: Admin):
+    subscription = get_or_404(db, Subscription, ident, "Subscription")
+    changes = data.model_dump(exclude_unset=True)
+    if "plan_id" in changes:
+        get_or_404(db, Plan, changes["plan_id"], "Plan")
+    start_date = changes.get("start_date", subscription.start_date)
+    end_date = changes.get("end_date", subscription.end_date)
+    if end_date < start_date:
+        raise ApiError(422, "invalid_dates", "End date must be on or after start date")
+    apply(subscription, data)
+    db.commit()
+    db.refresh(subscription)
+    return subscription
 
 
 @router.post("/subscriptions/{ident}/cancel", response_model=s.SubscriptionOut)

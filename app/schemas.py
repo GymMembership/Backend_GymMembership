@@ -135,6 +135,31 @@ class SubscriptionOut(Out):
     plan: PlanOut
 
 
+class AdminSubscriptionCreate(In):
+    user_id: int
+    plan_id: int
+    start_date: date
+    end_date: date
+
+    @model_validator(mode="after")
+    def end_after_start(self):
+        if self.end_date < self.start_date:
+            raise ValueError("End date must be on or after start date")
+        return self
+
+
+class AdminSubscriptionUpdate(Patch):
+    plan_id: int | None = None
+    start_date: date | None = None
+    end_date: date | None = None
+
+    @model_validator(mode="after")
+    def end_after_start(self):
+        if self.start_date and self.end_date and self.end_date < self.start_date:
+            raise ValueError("End date must be on or after start date")
+        return self
+
+
 class MySubscription(Out):
     current: SubscriptionOut | None
     upcoming: list[SubscriptionOut]
@@ -180,6 +205,8 @@ class ClassIn(In):
     trainer_id: int
     schedule_time: AwareDatetime
     duration_minutes: int = Field(gt=0, le=480)
+    studio: Short = "Main Gym"
+    description: str = Field("", max_length=2000)
     capacity: int = Field(gt=0, le=1000)
 
 
@@ -189,6 +216,8 @@ class ClassUpdate(Patch):
     trainer_id: int | None = None
     schedule_time: AwareDatetime | None = None
     duration_minutes: int | None = Field(None, gt=0, le=480)
+    studio: Short | None = None
+    description: str | None = Field(None, max_length=2000)
     capacity: int | None = Field(None, gt=0, le=1000)
 
 
@@ -200,6 +229,8 @@ class ClassOut(Out):
     trainer: TrainerPublic
     schedule_time: datetime
     duration_minutes: int
+    studio: str
+    description: str
     capacity: int
     enrolled_count: int
 
@@ -228,6 +259,7 @@ class Checkout(In):
 class PaymentCreate(Checkout):
     user_id: int
     status: PayStatus = "paid"
+    paid_at: AwareDatetime | None = None
 
 
 class PaymentUpdate(Patch):
